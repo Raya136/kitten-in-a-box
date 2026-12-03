@@ -1,62 +1,28 @@
-// KITTEN IN A BOX — entri lomba make.fun "Cutest Kitten Picture Showdown" (Node 22, standard library only).
-// Program ini menulis satu gambar anak kucing ke /output/entry.png: anak kucing oranye-putih mungil
-// mengintip dari dalam kotak kardus kecil, satu kaki depan bertumpu di tepi kotak, mata besar
-// berkilau menatap ke atas, bunga merah muda kecil terselip di telinga, cahaya keemasan sore hari
-// dan latar bokeh lembut. Aset gambarnya (kitten.png, 1024x1024, di bawah 1 MiB) ikut di repo ini
-// di samping file ini; program hanya menyalinnya ke folder output grader.
-// Di luar container grader, MAKEFUN_OUTPUT_DIR menggantikan /output, contoh:
-//   MAKEFUN_OUTPUT_DIR=/tmp/makefun-out-kitten node main.ts
+// Cutest Kitten Picture Showdown — entry program v3 (final image: butterfly on paw).
+// Copies the chosen image (kitten.jpg, a whole JPEG at exactly 1024x1024, under 1 MiB)
+// to the sandbox output as entry.png, verifying the gate's shape requirements first so
+// a malformed asset fails loudly here instead of silently in the sandbox.
+// Node 22 standard library only; no network.
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const src = readFileSync(new URL("./kitten.jpg", import.meta.url));
 
-// Gate grader: PNG/JPEG utuh, maks 1 MiB, tepat 1024x1024.
-const MAX_BYTES = 1024 * 1024;
-const EXPECTED_WIDTH = 1024;
-const EXPECTED_HEIGHT = 1024;
-// 8 byte pertama setiap file PNG selalu sama (signature PNG).
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-const here = fileURLToPath(new URL('.', import.meta.url));
-const source = join(here, 'kitten.png');
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const target = join(outDir, 'entry.png');
-
-function fail(message) {
-  console.error(`kitten: ERROR — ${message}`);
-  process.exit(1);
+// Gate checks: JPEG SOI/EOI markers, SOF0/SOF2 dimensions 1024x1024, size under 1 MiB.
+if (!(src[0] === 0xff && src[1] === 0xd8)) throw new Error("kitten.jpg: not a JPEG (bad SOI)");
+if (!(src[src.length - 2] === 0xff && src[src.length - 1] === 0xd9)) throw new Error("kitten.jpg: truncated JPEG (no EOI)");
+if (src.length >= 1048576) throw new Error(`kitten.jpg: ${src.length} bytes, over the 1 MiB gate`);
+let dims: [number, number] | null = null;
+for (let i = 2; i < src.length - 9; i++) {
+  if (src[i] === 0xff && (src[i + 1] === 0xc0 || src[i + 1] === 0xc2)) {
+    dims = [src.readUInt16BE(i + 7), src.readUInt16BE(i + 5)]; // width, height
+    break;
+  }
 }
+if (!dims) throw new Error("kitten.jpg: no SOF marker found");
+if (dims[0] !== 1024 || dims[1] !== 1024) throw new Error(`kitten.jpg: ${dims[0]}x${dims[1]}, gate wants 1024x1024`);
 
-// 1. Pastikan aset gambar ada di samping file ini.
-if (!existsSync(source)) {
-  fail(`aset gambar tidak ditemukan: ${source} (kitten.png harus ikut di repo, di samping main.ts)`);
-}
-
-// 2. Periksa ukuran file terhadap batas gate 1 MiB.
-const { size } = statSync(source);
-if (size === 0) {
-  fail(`aset gambar kosong (0 byte): ${source}`);
-}
-if (size > MAX_BYTES) {
-  fail(`aset gambar terlalu besar: ${size} byte, batas gate ${MAX_BYTES} byte (1 MiB)`);
-}
-
-// 3. Periksa signature PNG dan dimensi dari chunk IHDR (width di byte 16, height di byte 20).
-const head = readFileSync(source).subarray(0, 24);
-if (head.length < 24 || !head.subarray(0, 8).equals(PNG_SIGNATURE)) {
-  fail(`aset gambar bukan PNG yang valid (signature PNG tidak cocok): ${source}`);
-}
-const width = head.readUInt32BE(16);
-const height = head.readUInt32BE(20);
-if (width !== EXPECTED_WIDTH || height !== EXPECTED_HEIGHT) {
-  fail(`dimensi gambar ${width}x${height}, gate meminta tepat ${EXPECTED_WIDTH}x${EXPECTED_HEIGHT}`);
-}
-
-// 4. Buat folder output bila belum ada, lalu salin gambar sebagai entry.png.
 mkdirSync(outDir, { recursive: true });
-copyFileSync(source, target);
-
-console.log(
-  `kitten: entry.png ditulis ke ${target} (${width}x${height}, ${size} byte, di bawah batas ${MAX_BYTES} byte)`
-);
+writeFileSync(join(outDir, "entry.png"), src);
+console.log(`entry.png written: JPEG ${dims[0]}x${dims[1]}, ${src.length} bytes`);
